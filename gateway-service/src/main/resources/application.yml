@@ -1,0 +1,97 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: gateway-service
+
+  cloud:
+    gateway:
+      # Global CORS configuration (handled programmatically too for flexibility)
+      globalcors:
+        corsConfigurations:
+          '[/**]':
+            allowedOriginPatterns:
+              - "http://localhost:4200"
+              - "https://*.yourdomain.com"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - OPTIONS
+            allowedHeaders:
+              - "*"
+            exposedHeaders:
+              - "X-Request-Id"
+              - "X-Tenant-Id"
+            allowCredentials: true
+            maxAge: 3600
+
+      routes:
+        # POST /api/auth/login  -> auth-service /login
+        - id: auth-login
+          uri: ${AUTH_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/auth/login
+            - Method=POST
+          filters:
+            - RewritePath=/api/auth/login, /login
+            - name: RequestRateLimiter
+              args:
+                key-resolver: "#{@ipKeyResolver}"
+                redis-rate-limiter.replenishRate: 10
+                redis-rate-limiter.burstCapacity: 20
+
+        # POST /api/auth/refresh -> auth-service /refresh
+        - id: auth-refresh
+          uri: ${AUTH_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/auth/refresh
+            - Method=POST
+          filters:
+            - RewritePath=/api/auth/refresh, /refresh
+
+        # POST /api/auth/logout  -> auth-service /logout
+        - id: auth-logout
+          uri: ${AUTH_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/auth/logout
+            - Method=POST
+          filters:
+            - RewritePath=/api/auth/logout, /logout
+
+        # GET /api/auth/me       -> auth-service /me  (JWT required)
+        - id: auth-me
+          uri: ${AUTH_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/auth/me
+            - Method=GET
+          filters:
+            - RewritePath=/api/auth/me, /me
+
+# Public paths that do NOT require JWT validation
+gateway:
+  jwt:
+    secret: ${JWT_SECRET:change-this-to-a-very-long-secret-key-at-least-256-bits-long}
+    public-paths:
+      - /api/auth/login
+      - /api/auth/refresh
+  rate-limit:
+    capacity: 100
+    refill-tokens: 100
+    refill-duration-seconds: 60
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when_authorized
+
+logging:
+  level:
+    org.springframework.cloud.gateway: INFO
+    com.example.gateway: DEBUG
